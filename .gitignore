@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+preview.png
+thumb.png
+entry.png
+output/
