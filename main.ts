@@ -78,24 +78,31 @@ function blob(anchors, fill) {
   }
   poly(pts, fill);
   for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; capsule(a[0], a[1], b[0], b[1], 8, INK); }
-  poly(pts, fill);
 }
-// paw shape, toes pointing right (+x), rot in radians
-function pawParts(cx, cy, w, h, rot) {
+// fused paw: ONE silhouette (body oval + 3 toe bumps overlapping the front edge), toes right (+x)
+// pixel union test: returns [shapeIndex (0=body,1..3=toes) or -1, localX, localY]
+function pawTest(cx, cy, w, h, rot) {
   const ca = Math.cos(rot), sa = Math.sin(rot);
-  const R = (x, y) => [cx + x * ca - y * sa, cy + x * sa + y * ca];
-  const pad = R(-w * 0.12, 0);
-  const toes = [R(w * 0.38, -h * 0.34), R(w * 0.47, 0), R(w * 0.38, h * 0.34)];
-  return { pad, toes };
+  const shapes = [[-0.06 * w, 0, 0.36 * w, 0.38 * h], [0.26 * w, -0.28 * h, 0.14 * w, 0.185 * h], [0.27 * w, 0, 0.145 * w, 0.195 * h], [0.26 * w, 0.28 * h, 0.14 * w, 0.185 * h]];
+  return (x, y, exp) => {
+    const dx = x - cx, dy = y - cy, lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i], ex = (lx - s[0]) / (s[2] + exp), ey = (ly - s[1]) / (s[3] + exp);
+      if (ex * ex + ey * ey <= 1) return [i, lx, ly];
+    }
+    return [-1, lx, ly];
+  };
+}
+function drawFusedPaw(cx, cy, w, h, rot, fillFn, outlineW) {
+  const test = pawTest(cx, cy, w, h, rot), R = Math.max(w, h) * 0.72 + outlineW + 4;
+  for (let Y = Math.floor((cy - R) * SS); Y <= (cy + R) * SS; Y++) for (let X = Math.floor((cx - R) * SS); X <= (cx + R) * SS; X++) {
+    const x = X / SS, y = Y / SS, r = test(x, y, outlineW ? -outlineW / 2 : 0);
+    if (r[0] >= 0) px(X, Y, fillFn(r[1], r[2], r[0] >= 1));
+    else if (outlineW && test(x, y, outlineW / 2)[0] >= 0) px(X, Y, INK);
+  }
 }
 function paw(cx, cy, w, h, rot, fill, outline) {
-  const { pad, toes } = pawParts(cx, cy, w, h, rot);
-  if (outline) {
-    rellipse(pad[0], pad[1], w * 0.31 + 4, h * 0.35 + 4, rot, INK);
-    for (const t of toes) rellipse(t[0], t[1], w * 0.15 + 4, h * 0.19 + 4, rot, INK);
-  }
-  rellipse(pad[0], pad[1], w * 0.31, h * 0.35, rot, fill);
-  for (const t of toes) rellipse(t[0], t[1], w * 0.15, h * 0.19, rot, fill);
+  drawFusedPaw(cx, cy, w, h, rot, () => fill, outline ? 8 : 0);
 }
 // teardrop pointing down-left: round body, tip up-right
 function tear(cx, cy, r, c) {
@@ -119,16 +126,19 @@ line(222, 778, 240, 800, 11, STRIPE); line(262, 830, 282, 846, 11, STRIPE); line
 ellipseO(385, 588, 172, 160, GINGER, 9);
 ellipse(385, 608, 96, 112, MUZZLE);
 
-// --- spill: smooth organic puddle, right edge tucks under the mug rim ---
-blob([[558, 632], [596, 644], [618, 672], [620, 706], [606, 744], [566, 776], [543, 790], [505, 780], [472, 758], [456, 724], [462, 690], [484, 660], [516, 642]], COFFEE);
-capsule(466, 702, 464, 724, 6, HILITE); capsule(464, 724, 468, 746, 6, HILITE);
-ellipse(489, 809, 15, 15, INK); ellipse(489, 809, 12, 12, COFFEE);
-ellipse(643, 778, 10, 10, COFFEE); ellipse(606, 809, 8, 8, COFFEE);
-// light pawprint inside the spill
-paw(532, 717, 108, 87, 0, PRINT, false);
-// floor prints trailing away
-paw(696, 824, 65, 52, 0.35, COFFEE, false);
-paw(809, 852, 65, 52, 0.44, COFFEE, false);
+// --- spill: wide flat puddle, right edge tucks under the mug rim ---
+blob([[524, 650], [578, 652], [614, 664], [636, 690], [634, 720], [612, 750], [578, 770], [534, 778], [494, 770], [466, 746], [456, 714], [462, 682], [486, 660]], COFFEE);
+// short rivulet + terminating drip
+capsule(503, 768, 497, 790, 14, INK); capsule(503, 768, 497, 790, 7, COFFEE);
+ellipseO(496, 799, 9, 10, COFFEE, 3);
+// wet-liquid highlight crescents
+arc(548, 716, 64, Math.PI * 0.80, Math.PI * 1.16, 6, HILITE);
+arc(536, 726, 54, Math.PI * 1.58, Math.PI * 1.94, 5, HILITE);
+// small cream pawprint inside the spill, toes right
+paw(538, 717, 80, 64, 0, PRINT, false);
+// floor prints trailing away, fused paw shapes with a single outline
+paw(696, 824, 72, 58, 0.35, COFFEE, true);
+paw(809, 852, 72, 58, 0.44, COFFEE, true);
 
 // --- ears: drooped airplane, rounded tips ---
 polyO([[251, 249], [192, 270], [154, 305], [192, 330], [246, 343]], GINGER, 5);
@@ -169,12 +179,12 @@ ellipseO(604, 567, 26, 22, ORANGE, 4);
 ellipseO(593, 548, 9, 7, ORANGE, 3); ellipseO(613, 546, 9, 7, ORANGE, 3);
 capsuleO(616, 573, 671, 594, 23, ORANGE, 4);
 
-// --- stained paw: separate from the puddle, orange top, coffee-dipped bottom ---
-capsuleO(430, 620, 390, 650, 32, ORANGE, 4);
-paw(374, 671, 108, 87, 0, COFFEE, true);
-ellipse(362, 650, 34, 17, ORANGE);
-for (const t of pawParts(374, 671, 108, 87, 0).toes) ellipse(t[0], t[1] - 6, 11, 9, ORANGE);
-ellipse(374, 720, 7, 13, COFFEE); ellipse(374, 710, 5, 6, COFFEE);
+// --- stained paw: ONE fused silhouette, orange top, coffee-dipped bottom + toe pads ---
+capsuleO(430, 620, 388, 646, 30, ORANGE, 4);
+drawFusedPaw(372, 671, 128, 98, 0, (lx, ly, inToe) => (inToe && lx > 34) ? COFFEE : (ly < -12 + lx * 0.05 ? ORANGE : COFFEE), 8);
+// one drip hanging below the paw
+capsule(368, 712, 368, 718, 6, COFFEE);
+ellipseO(368, 725, 6, 9, COFFEE, 3);
 
 // --- mug tipped ~7 degrees, mouth toward the cat, handle up at the base ---
 const mx = 637, my = 681, bx = 835, by = 657;
