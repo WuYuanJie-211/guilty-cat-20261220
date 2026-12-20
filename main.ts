@@ -1,4 +1,4 @@
-// Caught Red-Handed: The Guilty Cat — deterministic flat-shape PNG, zero deps.
+// Caught Red-Handed: The Guilty Cat — deterministic flat-shape PNG, zero deps. v2 fix round.
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -7,10 +7,10 @@ const OUT = 1024, SS = 2, W = OUT * SS, H = OUT * SS;
 const buf = new Uint8Array(W * H * 3);
 
 function C(hex) { return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]; }
-const INK = C('#2B211C'), CREAM = C('#FFF4D6'), MINT = C('#A8DDD0'), FLOOR = C('#EDBE8A');
-const GINGER = C('#F6B26B'), STRIPE = C('#D97E2B'), MUZZLE = C('#FFF3DC'), PINK = C('#F28BA8');
-const WHITE = C('#FFFFFF'), CYAN = C('#37C6E8'), CORAL = C('#E65142'), BROWN = C('#3B1F14');
-const STEAM = C('#5FA8A0'), COFFEE = C('#5A2A1A');
+const INK = C('#2B211C'), CREAM = C('#FFF4D6'), MINT = C('#A8DDD0'), FLOOR = C('#F6E5C8');
+const GINGER = C('#F6B26B'), ORANGE = C('#F2A03D'), STRIPE = C('#D97E2B'), MUZZLE = C('#FFF3DC'), PINK = C('#F28BA8');
+const WHITE = C('#FFFFFF'), CYAN = C('#58B7D6'), CORAL = C('#E5483F'), CORAL_L = C('#F26B5A');
+const COFFEE = C('#5A3218'), DARKIN = C('#3A1F10'), PRINT = C('#F7E6C8'), BAND = C('#FFFDF6'), CAPINK = C('#2B2B2B'), HILITE = C('#FFF1DC');
 
 function px(x, y, c) { if (x < 0 || y < 0 || x >= W || y >= H) return; const i = (y * W + x) * 3; buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; }
 function rect(x, y, w, h, c) { x *= SS; y *= SS; w *= SS; h *= SS; for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) px(i, j, c); }
@@ -21,6 +21,15 @@ function ellipse(cx, cy, rx, ry, c) {
   }
 }
 function ellipseO(cx, cy, rx, ry, fill, lw) { ellipse(cx, cy, rx + lw, ry + lw, INK); ellipse(cx, cy, rx, ry, fill); }
+// rotated ellipse: ra along angle a, rb perpendicular
+function rellipse(cx, cy, ra, rb, a, c) {
+  const ca = Math.cos(a), sa = Math.sin(a), R = Math.max(ra, rb);
+  for (let y = Math.floor((cy - R) * SS); y <= (cy + R) * SS; y++) for (let x = Math.floor((cx - R) * SS); x <= (cx + R) * SS; x++) {
+    const dx = x / SS - cx, dy = y / SS - cy;
+    const u = (dx * ca + dy * sa) / ra, v = (-dx * sa + dy * ca) / rb;
+    if (u * u + v * v <= 1) px(x, y, c);
+  }
+}
 function poly(pts, c) {
   const p = pts.map(q => [q[0] * SS, q[1] * SS]);
   let minY = 1e9, maxY = -1e9; for (const q of p) { minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
@@ -55,38 +64,77 @@ function arc(cx, cy, r, a0, a1, w, c) {
   let prev = null;
   for (let a = a0; a <= a1; a += 0.08) { const x = cx + r * Math.cos(a), y = cy + r * Math.sin(a); if (prev) capsule(prev[0], prev[1], x, y, w, c); prev = [x, y]; }
 }
-function pawprint(cx, cy, s, c) {
-  ellipse(cx, cy + 10 * s, 20 * s, 15 * s, c);
-  ellipse(cx - 24 * s, cy - 8 * s, 8 * s, 11 * s, c); ellipse(cx - 8 * s, cy - 16 * s, 8 * s, 11 * s, c);
-  ellipse(cx + 9 * s, cy - 16 * s, 8 * s, 11 * s, c); ellipse(cx + 25 * s, cy - 8 * s, 8 * s, 11 * s, c);
+// smooth closed blob through anchors (Catmull-Rom), filled + 8px outline stroked on edge
+function blob(anchors, fill) {
+  const pts = [], n = anchors.length;
+  for (let i = 0; i < n; i++) {
+    const p0 = anchors[(i - 1 + n) % n], p1 = anchors[i], p2 = anchors[(i + 1) % n], p3 = anchors[(i + 2) % n];
+    for (let t = 0; t < 1; t += 0.1) {
+      const t2 = t * t, t3 = t2 * t;
+      pts.push([
+        0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3),
+        0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)]);
+    }
+  }
+  poly(pts, fill);
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; capsule(a[0], a[1], b[0], b[1], 8, INK); }
+  poly(pts, fill);
 }
-function drop(cx, cy, s, c) { polyO([[cx, cy - 34 * s], [cx - 20 * s, cy + 8 * s], [cx + 20 * s, cy + 8 * s]], c, 4); ellipse(cx, cy + 12 * s, 20 * s, 18 * s, c); ellipse(cx, cy + 12 * s, 20 * s, 18 * s, c); }
+// paw shape, toes pointing right (+x), rot in radians
+function pawParts(cx, cy, w, h, rot) {
+  const ca = Math.cos(rot), sa = Math.sin(rot);
+  const R = (x, y) => [cx + x * ca - y * sa, cy + x * sa + y * ca];
+  const pad = R(-w * 0.12, 0);
+  const toes = [R(w * 0.38, -h * 0.34), R(w * 0.47, 0), R(w * 0.38, h * 0.34)];
+  return { pad, toes };
+}
+function paw(cx, cy, w, h, rot, fill, outline) {
+  const { pad, toes } = pawParts(cx, cy, w, h, rot);
+  if (outline) {
+    rellipse(pad[0], pad[1], w * 0.31 + 4, h * 0.35 + 4, rot, INK);
+    for (const t of toes) rellipse(t[0], t[1], w * 0.15 + 4, h * 0.19 + 4, rot, INK);
+  }
+  rellipse(pad[0], pad[1], w * 0.31, h * 0.35, rot, fill);
+  for (const t of toes) rellipse(t[0], t[1], w * 0.15, h * 0.19, rot, fill);
+}
+// teardrop pointing down-left: round body, tip up-right
+function tear(cx, cy, r, c) {
+  ellipse(cx, cy, r, r, c);
+  poly([[cx + r * 0.2, cy - r * 0.6], [cx + r * 1.5, cy - r * 1.6], [cx + r * 0.8, cy + r * 0.2]], c);
+}
 
 // --- background ---
 rect(0, 0, 1024, 1024, CREAM);
 ellipse(410, 330, 262, 262, MINT);
-rect(0, 614, 1024, 410, FLOOR);
-line(0, 614, 1024, 614, 8, INK);
+rect(0, 611, 1024, 413, FLOOR);
+rect(0, 611, 1024, 8, INK);
 
-// --- tail wrapped around body ---
-arc(390, 620, 210, 0.15, Math.PI - 0.15, 64, INK); arc(390, 620, 210, 0.15, Math.PI - 0.15, 46, GINGER);
-line(255, 800, 278, 768, 12, STRIPE); line(318, 826, 336, 794, 12, STRIPE);
+// --- tail: short loop tucked left, tip stops well short of the spill ---
+const tailPts = [[218, 662], [206, 738], [224, 812], [278, 850], [342, 846], [379, 824]];
+for (let i = 0; i + 1 < tailPts.length; i++) capsule(tailPts[i][0], tailPts[i][1], tailPts[i + 1][0], tailPts[i + 1][1], 51, INK);
+for (let i = 0; i + 1 < tailPts.length; i++) capsule(tailPts[i][0], tailPts[i][1], tailPts[i + 1][0], tailPts[i + 1][1], 43, GINGER);
+line(222, 778, 240, 800, 11, STRIPE); line(262, 830, 282, 846, 11, STRIPE); line(316, 840, 332, 826, 11, STRIPE);
 
-// --- body (slightly higher/smaller so the floor spill stays visible) ---
-ellipseO(390, 588, 182, 160, GINGER, 9);
-ellipse(390, 608, 96, 112, MUZZLE);
+// --- body ---
+ellipseO(385, 588, 172, 160, GINGER, 9);
+ellipse(385, 608, 96, 112, MUZZLE);
 
-// --- spill: drawn in front of the body bottom, wedge from mug mouth to the stained paw ---
-poly([[640, 656], [565, 678], [500, 690], [450, 698], [425, 722], [450, 758], [525, 776], [595, 770], [640, 742], [650, 696]], BROWN);
-ellipse(600, 794, 17, 10, BROWN); ellipse(528, 798, 12, 8, BROWN); ellipse(668, 764, 10, 7, BROWN); ellipse(470, 784, 9, 6, BROWN);
-ellipse(578, 706, 26, 7, WHITE); ellipse(622, 734, 15, 5, WHITE); ellipse(512, 762, 17, 6, WHITE);
-pawprint(545, 728, 1.05, FLOOR); pawprint(502, 748, 0.7, FLOOR); pawprint(478, 720, 0.45, FLOOR);
+// --- spill: smooth organic puddle, right edge tucks under the mug rim ---
+blob([[558, 632], [596, 644], [618, 672], [620, 706], [606, 744], [566, 776], [543, 790], [505, 780], [472, 758], [456, 724], [462, 690], [484, 660], [516, 642]], COFFEE);
+capsule(466, 702, 464, 724, 6, HILITE); capsule(464, 724, 468, 746, 6, HILITE);
+ellipse(489, 809, 15, 15, INK); ellipse(489, 809, 12, 12, COFFEE);
+ellipse(643, 778, 10, 10, COFFEE); ellipse(606, 809, 8, 8, COFFEE);
+// light pawprint inside the spill
+paw(532, 717, 108, 87, 0, PRINT, false);
+// floor prints trailing away
+paw(696, 824, 65, 52, 0.35, COFFEE, false);
+paw(809, 852, 65, 52, 0.44, COFFEE, false);
 
-// --- ears: airplane, pinned flat sideways ---
-polyO([[268, 252], [138, 218], [146, 302], [272, 322]], GINGER, 9);
-polyO([[552, 252], [682, 218], [674, 302], [548, 322]], GINGER, 9);
-poly([[240, 262], [172, 244], [176, 288], [244, 300]], PINK);
-poly([[580, 262], [648, 244], [644, 288], [576, 300]], PINK);
+// --- ears: drooped airplane, rounded tips ---
+polyO([[251, 249], [192, 270], [154, 305], [192, 330], [246, 343]], GINGER, 5);
+polyO([[568, 249], [630, 276], [669, 324], [630, 338], [573, 343]], GINGER, 5);
+poly([[238, 268], [192, 288], [180, 306], [198, 322], [236, 328]], PINK);
+poly([[582, 268], [626, 292], [640, 318], [622, 330], [584, 328]], PINK);
 
 // --- head ---
 ellipseO(410, 330, 165, 145, GINGER, 9);
@@ -108,56 +156,83 @@ line(446, 252, 485, 228, 13, INK); line(485, 228, 524, 252, 13, INK);
 // whiskers, rigid, 3 per side
 line(330, 402, 238, 388, 6, INK); line(328, 420, 234, 422, 6, INK); line(332, 438, 242, 456, 6, INK);
 line(490, 402, 582, 388, 6, INK); line(492, 420, 586, 422, 6, INK); line(488, 438, 578, 456, 6, INK);
-// sweat drop
-drop(578, 208, 1.15, CYAN);
+// sweat drop floating clear of the head
+polyO([[640, 116], [622, 160], [658, 160]], CYAN, 4);
+ellipseO(640, 172, 20, 20, CYAN, 4);
+ellipse(632, 166, 5, 8, WHITE);
 
-// --- pointing paw (toward mug, tip ~0.55,0.55) ---
-capsuleO(462, 540, 556, 550, 58, GINGER, 9);
-ellipseO(568, 552, 30, 27, GINGER, 8);
-line(560, 534, 576, 550, 6, INK); line(564, 554, 584, 556, 6, INK);
+// --- pointing arm + finger paw aimed at the mug ---
+capsule(456, 527, 592, 561, 55, INK);
+capsule(456, 527, 524, 544, 47, ORANGE);
+capsule(524, 544, 592, 561, 39, ORANGE);
+ellipseO(604, 567, 26, 22, ORANGE, 4);
+ellipseO(593, 548, 9, 7, ORANGE, 3); ellipseO(613, 546, 9, 7, ORANGE, 3);
+capsuleO(616, 573, 671, 594, 23, ORANGE, 4);
 
-// --- stained paw flat at the spill edge, in front of the body bottom ---
-capsuleO(352, 640, 382, 692, 54, GINGER, 8);
-capsule(380, 682, 396, 712, 52, BROWN);
-ellipseO(410, 724, 60, 28, BROWN, 8);
-drop(425, 770, 0.5, BROWN);
+// --- stained paw: separate from the puddle, orange top, coffee-dipped bottom ---
+capsuleO(430, 620, 390, 650, 32, ORANGE, 4);
+paw(374, 671, 108, 87, 0, COFFEE, true);
+ellipse(362, 650, 34, 17, ORANGE);
+for (const t of pawParts(374, 671, 108, 87, 0).toes) ellipse(t[0], t[1] - 6, 11, 9, ORANGE);
+ellipse(374, 720, 7, 13, COFFEE); ellipse(374, 710, 5, 6, COFFEE);
 
-// --- mug on its side, rim toward cat ---
-arc(820, 655, 52, -1.2, 1.2, 26, INK); arc(820, 655, 52, -1.2, 1.2, 13, CORAL);
-rect(632, 600, 190, 112, CORAL);
-line(632, 600, 822, 600, 12, INK); line(632, 712, 822, 712, 12, INK); line(822, 600, 822, 712, 12, INK);
-ellipseO(632, 656, 20, 56, COFFEE, 7);
-ellipse(632, 656, 11, 38, BROWN);
-ellipse(706, 630, 34, 9, WHITE);
-// wobble arcs + steam ribbons
-arc(727, 592, 52, Math.PI * 1.12, Math.PI * 1.88, 10, INK);
-arc(727, 564, 74, Math.PI * 1.18, Math.PI * 1.82, 10, INK);
-let prev = null;
-for (let t = 0; t <= 1.001; t += 0.05) { const x = 688 + Math.sin(t * 9) * 22, y = 588 - t * 165; if (prev) capsule(prev[0], prev[1], x, y, 15, STEAM); prev = [x, y]; }
-prev = null;
-for (let t = 0; t <= 1.001; t += 0.05) { const x = 768 + Math.sin(t * 9 + 2) * 22, y = 588 - t * 165; if (prev) capsule(prev[0], prev[1], x, y, 15, STEAM); prev = [x, y]; }
+// --- mug tipped ~7 degrees, mouth toward the cat, handle up at the base ---
+const mx = 637, my = 681, bx = 835, by = 657;
+const ang = Math.atan2(by - my, bx - mx), ux = Math.cos(ang), uy = Math.sin(ang), vx = -uy, vy = ux;
+const HH = 56;
+const cMT = [mx + vx * HH, my + vy * HH], cMB = [mx - vx * HH, my - vy * HH];
+const cBT = [bx + vx * HH, by + vy * HH], cBB = [bx - vx * HH, by - vy * HH];
+// handle loop beyond the base
+let hp = null;
+for (let a = -1.35; a <= 1.35; a += 0.12) {
+  const hx = bx + ux * (16 + Math.cos(a) * 30) + vx * Math.sin(a) * 47;
+  const hy = by + uy * (16 + Math.cos(a) * 30) + vy * Math.sin(a) * 47;
+  if (hp) capsule(hp[0], hp[1], hx, hy, 23, INK);
+  hp = [hx, hy];
+}
+hp = null;
+for (let a = -1.35; a <= 1.35; a += 0.12) {
+  const hx = bx + ux * (16 + Math.cos(a) * 30) + vx * Math.sin(a) * 47;
+  const hy = by + uy * (16 + Math.cos(a) * 30) + vy * Math.sin(a) * 47;
+  if (hp) capsule(hp[0], hp[1], hx, hy, 13, CORAL);
+  hp = [hx, hy];
+}
+poly([cMT, cBT, cBB, cMB], CORAL);
+line(cMT[0], cMT[1], cBT[0], cBT[1], 8, INK);
+line(cMB[0], cMB[1], cBB[0], cBB[1], 8, INK);
+line(cBT[0], cBT[1], cBB[0], cBB[1], 8, INK);
+rellipse(mx + ux * 95 - vx * 28, my + uy * 95 - vy * 28, 34, 9, ang, WHITE);
+// rim ring with dark interior
+rellipse(mx, my, 31, 60, ang, INK);
+rellipse(mx, my, 27, 56, ang, CORAL_L);
+rellipse(mx, my, 15, 44, ang, DARKIN);
+// wobble arcs outside the base + airborne droplets
+arc(925, 569, 26, Math.PI * 0.85, Math.PI * 1.35, 6, INK);
+arc(925, 645, 26, Math.PI * 0.65, Math.PI * 1.15, 6, INK);
+tear(717, 575, 12, COFFEE); tear(774, 563, 10, COFFEE); tear(827, 559, 8, COFFEE);
 
-// --- caption banner ---
-rect(0, 900, 1024, 102, WHITE); line(0, 900, 1024, 900, 10, INK); line(0, 1002, 1024, 1002, 10, INK);
-const FONT = {
-  'I': ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
-  'T': ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
-  'W': ['10001', '10001', '10001', '10101', '10101', '11011', '10001'],
-  'A': ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
-  'S': ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
-  'H': ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
-  'E': ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  'M': ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
-  'U': ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
-  'G': ['01110', '10001', '10000', '10111', '10001', '10001', '01111'],
-  '.': ['00000', '00000', '00000', '00000', '00000', '01100', '01100'],
-  ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+// --- caption band flush to the bottom, heavy rounded stroke letters ---
+rect(0, 891, 1024, 133, BAND);
+rect(0, 891, 1024, 8, INK);
+const SEG = {
+  'I': [[.5, 0, .5, 1], [.15, 0, .85, 0], [.15, 1, .85, 1]],
+  'T': [[.08, 0, .92, 0], [.5, 0, .5, 1]],
+  'W': [[0, 0, .25, 1], [.25, 1, .5, .32], [.5, .32, .75, 1], [.75, 1, 1, 0]],
+  'A': [[0, 1, .5, 0], [.5, 0, 1, 1], [.23, .66, .77, .66]],
+  'S': [[.85, .16, .5, 0], [.5, 0, .16, .17], [.16, .17, .2, .44], [.2, .44, .8, .56], [.8, .56, .84, .82], [.84, .82, .5, 1], [.5, 1, .16, .85]],
+  'H': [[.1, 0, .1, 1], [.9, 0, .9, 1], [.1, .5, .9, .5]],
+  'E': [[.86, 0, .1, 0], [.1, 0, .1, 1], [.1, 1, .86, 1], [.1, .5, .7, .5]],
+  'M': [[0, 1, 0, 0], [0, 0, .5, .46], [.5, .46, 1, 0], [1, 0, 1, 1]],
+  'U': [[.1, 0, .1, .72], [.1, .72, .3, 1], [.3, 1, .7, 1], [.7, 1, .9, .72], [.9, .72, .9, 0]],
+  'G': [[.86, .2, .55, 0], [.55, 0, .2, .14], [.2, .14, .06, .5], [.06, .5, .2, .86], [.2, .86, .55, 1], [.55, 1, .86, .9], [.86, .9, .86, .55], [.86, .55, .56, .55]],
 };
 const TEXT = 'IT WAS THE MUG. I SAW IT.';
-const U = 6, tw = TEXT.length * 6 * U - U, sx = Math.floor((1024 - tw) / 2), sy = 930;
+const CAPH = 51, BASE = 975, ADV = 778 / TEXT.length, GW = ADV * 0.74, X0 = 512 - 778 / 2;
 for (let i = 0; i < TEXT.length; i++) {
-  const g = FONT[TEXT[i]]; if (!g) continue;
-  for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (g[r][c] === '1') rect(sx + i * 6 * U + c * U, sy + r * U, U, U, INK);
+  const ch = TEXT[i], gx = X0 + i * ADV + (ADV - GW) / 2, gy = BASE - CAPH;
+  if (ch === '.') { ellipse(gx + GW / 2, BASE - 6, 7, 7, CAPINK); continue; }
+  const g = SEG[ch]; if (!g) continue;
+  for (const s of g) capsule(gx + s[0] * GW, gy + s[1] * CAPH, gx + s[2] * GW, gy + s[3] * CAPH, 10, CAPINK);
 }
 
 // --- downscale 2x (box) ---

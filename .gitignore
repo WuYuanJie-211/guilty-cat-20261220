@@ -2,5 +2,6 @@ __pycache__/
 *.pyc
 preview.png
 thumb.png
+thumb200.png
 entry.png
 output/
